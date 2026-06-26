@@ -79,6 +79,21 @@ function getToday() {
     return new Date().toISOString().split('T')[0];
 }
 
+function ensureDailyStats(date = getToday()) {
+    if (!STATE.dailyStats[date]) {
+        STATE.dailyStats[date] = { learned: 0, reviewed: 0, points: 0, matchCompleted: 0, spellCorrect: 0, taskRewards: {} };
+    }
+
+    const daily = STATE.dailyStats[date];
+    daily.learned = daily.learned || 0;
+    daily.reviewed = daily.reviewed || 0;
+    daily.points = daily.points || 0;
+    daily.matchCompleted = daily.matchCompleted || 0;
+    daily.spellCorrect = daily.spellCorrect || 0;
+    daily.taskRewards = daily.taskRewards || {};
+    return daily;
+}
+
 function getWordKey(catId, wordIndex) {
     return `${catId}_${wordIndex}`;
 }
@@ -127,11 +142,11 @@ function hideModal(id) {
 }
 
 // --- 积分系统 ---
-function addPoints(amount) {
+function addPoints(amount, options = {}) {
     STATE.totalPoints += amount;
     document.getElementById('totalPoints').textContent = STATE.totalPoints;
     updateLeaderboard();
-    checkAchievements();
+    if (!options.skipAchievementCheck) checkAchievements();
     updateDailyTasks();
 }
 
@@ -141,7 +156,7 @@ function init() {
     renderCategories();
     renderAchievements();
     renderWeeklyChart();
-    renderDailyTasks();
+    updateDailyTasks();
     renderLeaderboard();
     updateAllStats();
     updateDailyTasks();
@@ -355,20 +370,18 @@ function rateWord(mastery) {
     record.reviews.push({ date: today, mastery });
 
     // 更新每日统计
-    if (!STATE.dailyStats[today]) {
-        STATE.dailyStats[today] = { learned: 0, reviewed: 0, points: 0 };
-    }
+    const daily = ensureDailyStats(today);
     if (isNewWord) {
-        STATE.dailyStats[today].learned++;
+        daily.learned++;
     }
-    STATE.dailyStats[today].reviewed++;
+    daily.reviewed++;
 
     // 奖励积分
     let points = 0;
     if (mastery >= 4) points = 10;
     else if (mastery >= 2) points = 5;
     else points = 2;
-    STATE.dailyStats[today].points += points;
+    daily.points += points;
     addPoints(points);
 
     // 自动下一个
@@ -397,8 +410,9 @@ let matchCorrectCount = 0;
 
 function startMatchGame() {
     const cat = VOCAB_DATA[STATE.currentCategory];
-    const words = cat.words.slice(0, Math.min(6, cat.words.length));
-    matchPairs = shuffleArray(words.map((w, i) => ({ ...w, catId: STATE.currentCategory, index: i })));
+    const words = shuffleArray(cat.words.map((w, i) => ({ ...w, catId: STATE.currentCategory, index: i })))
+        .slice(0, Math.min(6, cat.words.length));
+    matchPairs = shuffleArray(words);
     matchCorrectCount = 0;
     STATE.matchSelected = { word: null, def: null };
 
@@ -457,6 +471,9 @@ function selectMatchItem(item, type) {
                 document.getElementById('matchFeedback').innerHTML = '🎉 <span style="color:#4F46E5">全部正确！完美！</span>';
                 addPoints(20);
                 STATE.perfectMatch++;
+                const daily = ensureDailyStats();
+                daily.matchCompleted++;
+                checkAchievements();
             }
         } else {
             // 错误
@@ -510,6 +527,8 @@ function checkSpelling() {
         document.getElementById('spellFeedback').innerHTML = '✅ <span style="color:#059669">正确！太棒了！</span>';
         document.getElementById('spellScore').textContent = `得分: ${STATE.spellScore}`;
         document.getElementById('spellStreak').textContent = `连续正确: ${STATE.spellStreak}`;
+        const daily = ensureDailyStats();
+        daily.spellCorrect++;
         addPoints(10);
 
         if (STATE.spellStreak >= 5) {
@@ -568,7 +587,7 @@ function updateReviewStats() {
 
     for (const [key, record] of Object.entries(STATE.learnedWords)) {
         if (record.mastery >= 4) mastered.push(key);
-        if (record.nextReview <= today && record.mastery < 4) due.push(key);
+        if (record.nextReview <= today) due.push(key);
     }
 
     STATE.reviewQueue = shuffleArray(due);
@@ -665,16 +684,24 @@ function reviewRate(mastery) {
 function updateDailyTasks() {
     const container = document.getElementById('dailyTasks');
     const today = getToday();
-    const daily = STATE.dailyStats[today] || { learned: 0, reviewed: 0, points: 0 };
+    const daily = ensureDailyStats(today);
+    let awardedTaskReward = false;
 
     container.innerHTML = DAILY_TASKS.map(task => {
         let progress = 0;
         if (task.id === 'learn_5') progress = Math.min(daily.learned, 5);
         if (task.id === 'learn_10') progress = Math.min(daily.learned, 10);
         if (task.id === 'review_10') progress = Math.min(daily.reviewed, 10);
-        if (task.id === 'match_game') progress = Math.min(matchCorrectCount, 1);
-        if (task.id === 'spell_5') progress = Math.min(STATE.spellStreak, 5);
+        if (task.id === 'match_game') progress = Math.min(daily.matchCompleted || 0, 1);
+        if (task.id === 'spell_5') progress = Math.min(daily.spellCorrect || 0, 5);
         const completed = progress >= task.target;
+
+        if (completed && !daily.taskRewards[task.id]) {
+            daily.taskRewards[task.id] = true;
+            daily.points += task.reward;
+            STATE.totalPoints += task.reward;
+            awardedTaskReward = true;
+        }
 
         return `
             <div class="task-item ${completed ? 'completed' : ''}">
@@ -687,12 +714,18 @@ function updateDailyTasks() {
             </div>
         `;
     }).join('');
+
+    if (awardedTaskReward) {
+        document.getElementById('totalPoints').textContent = STATE.totalPoints;
+        updateLeaderboard();
+        saveState();
+    }
 }
 
 // --- 统计更新 ---
 function updateAllStats() {
     const today = getToday();
-    const daily = STATE.dailyStats[today] || { learned: 0, reviewed: 0, points: 0 };
+    const daily = ensureDailyStats(today);
 
     document.getElementById('streakCount').textContent = STATE.streak;
     document.getElementById('totalPoints').textContent = STATE.totalPoints;
@@ -738,14 +771,14 @@ function checkAchievements() {
         cppMastered: STATE.cppMastered,
         perfectMatch: STATE.perfectMatch,
         spellStreak: STATE.spellStreak,
-        dailyLearned: STATE.dailyLearned,
+        dailyLearned: ensureDailyStats().learned,
         categoriesLearned: STATE.categoriesLearned.size,
     };
 
     ACHIEVEMENTS.forEach(ach => {
         if (!STATE.unlockedAchievements.has(ach.id) && ach.condition(stats)) {
             STATE.unlockedAchievements.add(ach.id);
-            addPoints(ach.points);
+            addPoints(ach.points, { skipAchievementCheck: true });
             showAchievement(ach);
         }
     });
@@ -805,10 +838,7 @@ function doCheckin() {
     const bonus = 10 + STATE.streak * 2;
     addPoints(bonus);
 
-    if (!STATE.dailyStats[today]) {
-        STATE.dailyStats[today] = { learned: 0, reviewed: 0, points: 0 };
-    }
-    STATE.dailyStats[today].points += bonus;
+    ensureDailyStats(today).points += bonus;
 
     hideModal('checkinModal');
     showToast(`✅ 打卡成功！连续 ${STATE.streak} 天，获得 ${bonus} 积分！`, 'success');
