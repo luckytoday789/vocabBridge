@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="VocabBridge - 专为香港科技大学（广州）新生设计的学术英语词汇学习应用。通过游戏化学习+间隔重复记忆，帮助新生掌握微积分、线性代数、C++编程等全英课程专业词汇。GPUnion校园AI+应用创新赛参赛作品。">
+    <meta name="keywords" content="学术英语,词汇学习,港科广,HKUST(GZ),GPUnion,英语学习,微积分英语,编程英语">
+    <title>VocabBridge - 港科广学术英语词汇学习 | GPUnion</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-brand">
+                <span class="brand-icon">📚</span>
+                <span class="brand-text">VocabBridge</span>
+                <span class="brand-subtitle">HKUST(GZ)</span>
+            </div>
+            <div class="nav-stats">
+                <div class="stat-item">
+                    <span class="stat-icon">🔥</span>
+                    <span class="stat-value" id="streakCount">0</span>
+                    <span class="stat-label">连续天数</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-icon">⭐</span>
+                    <span class="stat-value" id="totalPoints">0</span>
+                    <span class="stat-label">积分</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-icon">📝</span>
+                    <span class="stat-value" id="wordsLearned">0</span>
+                    <span class="stat-label">已学单词</span>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnAbout" style="padding:6px 12px;font-size:12px;">ℹ️ 关于</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容区 -->
+    <main class="main-content">
+        <!-- 左侧面板 -->
+        <aside class="sidebar">
+            <div class="sidebar-section">
+                <h3 class="section-title">📖 学科分类</h3>
+                <div class="category-list" id="categoryList">
+                    <!-- JS动态生成 -->
+                </div>
+            </div>
+            <div class="sidebar-section">
+                <h3 class="section-title">🏆 成就徽章</h3>
+                <div class="achievements-grid" id="achievementsGrid">
+                    <!-- JS动态生成 -->
+                </div>
+            </div>
+            <div class="sidebar-section">
+                <h3 class="section-title">📊 本周学习</h3>
+                <div class="weekly-chart" id="weeklyChart">
+                    <!-- JS动态生成 -->
+                </div>
+            </div>
+        </aside>
+
+        <!-- 中央学习区 -->
+        <section class="learning-area">
+            <!-- 模式选择 -->
+            <div class="mode-tabs">
+                <button class="mode-tab active" data-mode="flashcard">
+                    <span class="tab-icon">🃏</span>
+                    单词卡片
+                </button>
+                <button class="mode-tab" data-mode="match">
+                    <span class="tab-icon">🔗</span>
+                    释义匹配
+                </button>
+                <button class="mode-tab" data-mode="spell">
+                    <span class="tab-icon">✍️</span>
+                    拼写练习
+                </button>
+                <button class="mode-tab" data-mode="review">
+                    <span class="tab-icon">🔄</span>
+                    智能复习
+                </button>
+            </div>
+
+            <!-- 学习内容区 -->
+            <div class="learning-content" id="learningContent">
+                <!-- 单词卡片模式 -->
+                <div class="mode-content active" id="flashcardMode">
+                    <div class="flashcard-container">
+                        <div class="flashcard" id="flashcard">
+                            <div class="card-inner">
+                                <div class="card-front">
+                                    <span class="card-word" id="cardWord">Loading...</span>
+                                    <span class="card-phonetic" id="cardPhonetic"></span>
+                                    <span class="card-category" id="cardCategory"></span>
+                                </div>
+                                <div class="card-back">
+                                    <span class="card-definition" id="cardDefinition"></span>
+                                    <span class="card-example" id="cardExample"></span>
+                                    <span class="card-translation" id="cardTranslation"></span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-controls">
+                            <button class="btn btn-outline" id="btnFlip">🔄 翻转查看</button>
+                            <div class="card-actions">
+                                <button class="btn btn-danger" id="btnHard">😰 不认识</button>
+                                <button class="btn btn-warning" id="btnMedium">🤔 有点印象</button>
+                                <button class="btn btn-success" id="btnEasy">😊 已掌握</button>
+                            </div>
+                            <div class="card-nav">
+                                <button class="btn btn-outline" id="btnPrev">◀ 上一个</button>
+                                <span class="card-progress" id="cardProgress">1 / 10</span>
+                                <button class="btn btn-outline" id="btnNext">下一个 ▶</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 释义匹配模式 -->
+                <div class="mode-content" id="matchMode">
+                    <div class="match-container">
+                        <h3 class="match-title">将单词与正确释义配对</h3>
+                        <div class="match-grid" id="matchGrid">
+                            <!-- JS动态生成 -->
+                        </div>
+                        <div class="match-feedback" id="matchFeedback"></div>
+                        <div class="match-controls">
+                            <span class="match-score" id="matchScore">得分: 0/5</span>
+                            <button class="btn btn-primary" id="btnNewMatch">🔄 新一局</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 拼写练习模式 -->
+                <div class="mode-content" id="spellMode">
+                    <div class="spell-container">
+                        <div class="spell-hint">
+                            <span class="spell-label">听释义，拼写单词：</span>
+                            <p class="spell-definition" id="spellDefinition"></p>
+                        </div>
+                        <div class="spell-input-group">
+                            <input type="text" class="spell-input" id="spellInput" placeholder="输入英文单词..." autocomplete="off">
+                            <button class="btn btn-primary" id="btnSpellSubmit">✓ 提交</button>
+                        </div>
+                        <div class="spell-letters" id="spellLetters">
+                            <!-- 显示正确/错误的字母 -->
+                        </div>
+                        <div class="spell-feedback" id="spellFeedback"></div>
+                        <div class="spell-controls">
+                            <span class="spell-score" id="spellScore">得分: 0</span>
+                            <span class="spell-streak" id="spellStreak">连续正确: 0</span>
+                            <button class="btn btn-outline" id="btnSpellHint">💡 提示首字母</button>
+                            <button class="btn btn-outline" id="btnNextSpell">跳过 ▶</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 智能复习模式 -->
+                <div class="mode-content" id="reviewMode">
+                    <div class="review-container">
+                        <div class="review-stats">
+                            <div class="review-stat-card">
+                                <span class="review-stat-num" id="reviewDue">0</span>
+                                <span class="review-stat-label">待复习</span>
+                            </div>
+                            <div class="review-stat-card">
+                                <span class="review-stat-num" id="reviewMastered">0</span>
+                                <span class="review-stat-label">已掌握</span>
+                            </div>
+                            <div class="review-stat-card">
+                                <span class="review-stat-num" id="reviewAccuracy">0%</span>
+                                <span class="review-stat-label">正确率</span>
+                            </div>
+                        </div>
+                        <div class="review-content" id="reviewContent">
+                            <p class="review-empty">点击下方按钮开始智能复习</p>
+                        </div>
+                        <button class="btn btn-primary btn-large" id="btnStartReview">🚀 开始智能复习 (间隔重复)</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 右侧面板 -->
+        <aside class="right-panel">
+            <div class="panel-section">
+                <h3 class="section-title">📋 今日任务</h3>
+                <div class="daily-tasks" id="dailyTasks">
+                    <!-- JS动态生成 -->
+                </div>
+            </div>
+            <div class="panel-section">
+                <h3 class="section-title">📈 学习统计</h3>
+                <div class="stats-detailed">
+                    <div class="stat-row">
+                        <span>今日学习</span>
+                        <span id="statToday">0 词</span>
+                    </div>
+                    <div class="stat-row">
+                        <span>本周学习</span>
+                        <span id="statWeek">0 词</span>
+                    </div>
+                    <div class="stat-row">
+                        <span>总计学习</span>
+                        <span id="statTotal">0 词</span>
+                    </div>
+                    <div class="stat-row">
+                        <span>掌握词汇</span>
+                        <span id="statMastered">0 词</span>
+                    </div>
+                </div>
+            </div>
+            <div class="panel-section">
+                <h3 class="section-title">🎯 排行榜</h3>
+                <div class="leaderboard" id="leaderboard">
+                    <div class="leaderboard-item you">
+                        <span class="rank">🏆</span>
+                        <span class="name">你</span>
+                        <span class="pts" id="lbYou">0 分</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Toast通知 -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- 弹窗 - 成就解锁 -->
+    <div class="modal-overlay" id="achievementModal">
+        <div class="modal-content achievement-popup">
+            <span class="modal-emoji" id="achieveEmoji">🎉</span>
+            <h2>成就解锁！</h2>
+            <p id="achieveName"></p>
+            <p id="achieveDesc"></p>
+            <button class="btn btn-primary" id="btnCloseAchieve">太棒了！</button>
+        </div>
+    </div>
+
+    <!-- 弹窗 - 每日打卡 -->
+    <div class="modal-overlay" id="checkinModal">
+        <div class="modal-content checkin-popup">
+            <span class="modal-emoji">🗓️</span>
+            <h2>每日打卡签到</h2>
+            <div class="checkin-calendar" id="checkinCalendar">
+                <!-- JS动态生成 -->
+            </div>
+            <p class="checkin-bonus">连续打卡 <strong id="checkinDays">0</strong> 天，今日奖励 <strong>+<span id="checkinBonus">10</span></strong> 积分</p>
+            <button class="btn btn-primary btn-large" id="btnCheckin">✅ 今日签到打卡</button>
+        </div>
+    </div>
+
+    <!-- 关于项目弹窗 -->
+    <div class="modal-overlay" id="aboutModal">
+        <div class="modal-content about-popup">
+            <span class="modal-emoji">📚</span>
+            <h2>关于 VocabBridge</h2>
+            <div class="about-content">
+                <p><strong>VocabBridge</strong> 是专为香港科技大学（广州）大一新生打造的学术英语词汇学习平台。</p>
+                <div class="about-features">
+                    <div class="about-feature">
+                        <span>🎯</span>
+                        <div>
+                            <strong>痛点</strong>
+                            <p>港科广全英教学，新生面临微积分、C++等课程中大量陌生专业词汇的挑战</p>
+                        </div>
+                    </div>
+                    <div class="about-feature">
+                        <span>💡</span>
+                        <div>
+                            <strong>方案</strong>
+                            <p>游戏化学习 + 科学间隔重复算法(SM-2)，让专业词汇学习变得轻松高效</p>
+                        </div>
+                    </div>
+                    <div class="about-feature">
+                        <span>🏆</span>
+                        <div>
+                            <strong>赛事</strong>
+                            <p>第三届CCF算力网系统与应用大赛 — 校园AI+应用创新赛道（GPUnion平台）</p>
+                        </div>
+                    </div>
+                    <div class="about-feature">
+                        <span>👥</span>
+                        <div>
+                            <strong>团队</strong>
+                            <p>香港科技大学（广州）参赛团队</p>
+                        </div>
+                    </div>
+                </div>
+                <p class="about-tech"><strong>技术栈：</strong>HTML5 · CSS3 · Vanilla JS · localStorage · SM-2算法 · 零依赖纯前端</p>
+            </div>
+            <button class="btn btn-primary" id="btnCloseAbout">关闭</button>
+        </div>
+    </div>
+
+    <!-- 页脚 -->
+    <footer class="footer">
+        <div class="footer-content">
+            <div class="footer-brand">
+                <span>📚 VocabBridge</span>
+                <span class="footer-subtitle">HKUST(GZ) × GPUnion</span>
+            </div>
+            <div class="footer-info">
+                <span>第三届CCF算力网系统与应用大赛 · 校园AI+应用创新赛道</span>
+                <span>香港科技大学（广州）参赛作品</span>
+            </div>
+        </div>
+    </footer>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
