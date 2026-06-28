@@ -911,3 +911,556 @@ document.addEventListener('DOMContentLoaded', init);
 console.log('📚 VocabBridge - 港科广学术英语词汇学习 App');
 console.log('🚀 已就绪！选择学科开始学习吧！');
 console.log('💡 提示：按空格键翻转卡片，按1/2/3给单词评分');
+
+// --- Auth, leaderboard, and admin patch ---
+(() => {
+    const USERS_STORAGE_KEY = 'vocabbridge_users';
+    const AUTH_USER_KEY = 'vocabbridge_current_user_id';
+    let vbCurrentUser = null;
+
+    const defaultUsers = [
+        { id: 'admin-demo', name: 'Admin Demo', studentId: 'admin', role: 'admin', status: 'active', points: 1260, wordsLearned: 82, permissions: { adminPanel: true, manageUsers: true, viewHistory: true }, learningHistory: [{ time: '2026-06-26T09:30:00.000Z', action: '后台初始化', detail: '演示管理员账号已创建', points: 1260, learned: 82 }] },
+    ];
+
+    function emptyLearningState() {
+        return {
+            currentMode: 'flashcard', currentCategory: 'physics', currentWordIndex: 0, filteredWords: [], learnedWords: {}, dailyStats: {},
+            spellStreak: 0, spellScore: 0, matchScore: 0, matchSelected: { word: null, def: null }, totalPoints: 0, streak: 0,
+            todayLearned: 0, todayReviewed: 0, totalLearned: 0, totalMastered: 0, categoriesLearned: new Set(), calcMastered: 0,
+            cppMastered: 0, physicsMastered: 0, perfectMatch: 0, dailyLearned: 0, unlockedAchievements: new Set(), lastCheckinDate: null, reviewQueue: [],
+        };
+    }
+
+    function permissionsFor(role, permissions = {}) {
+        const isAdmin = role === 'admin';
+        return { adminPanel: isAdmin || !!permissions.adminPanel, manageUsers: isAdmin || !!permissions.manageUsers, viewHistory: isAdmin || !!permissions.viewHistory };
+    }
+
+    function normalizeUser(user) {
+        const normalized = { ...user };
+        normalized.role = normalized.role || 'student';
+        normalized.status = normalized.status || 'active';
+        normalized.points = Number(normalized.points || 0);
+        normalized.wordsLearned = Number(normalized.wordsLearned || 0);
+        normalized.permissions = permissionsFor(normalized.role, normalized.permissions);
+        normalized.learningHistory = Array.isArray(normalized.learningHistory) ? normalized.learningHistory : [];
+        return normalized;
+    }
+
+    function getUsers() {
+        try { return JSON.parse(localStorage.getItem(USERS_STORAGE_KEY) || '[]').map(normalizeUser); }
+        catch (e) { return []; }
+    }
+
+    function saveUsers(users) {
+        localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users.map(normalizeUser)));
+    }
+
+    function ensureUserStore() {
+        const users = getUsers();
+        const ids = new Set(users.map(user => user.id));
+        defaultUsers.forEach(user => { if (!ids.has(user.id)) users.push(normalizeUser(user)); });
+        saveUsers(users);
+    }
+
+    function serializeState() {
+        return { ...STATE, learnedWords: JSON.parse(JSON.stringify(STATE.learnedWords)), dailyStats: JSON.parse(JSON.stringify(STATE.dailyStats)), categoriesLearned: [...STATE.categoriesLearned], unlockedAchievements: [...STATE.unlockedAchievements], reviewQueue: [...STATE.reviewQueue] };
+    }
+
+    function applyState(data) {
+        Object.assign(STATE, emptyLearningState(), data || {});
+        STATE.categoriesLearned = new Set(STATE.categoriesLearned || []);
+        STATE.unlockedAchievements = new Set(STATE.unlockedAchievements || []);
+        STATE.learnedWords = STATE.learnedWords || {};
+        STATE.dailyStats = STATE.dailyStats || {};
+        STATE.reviewQueue = STATE.reviewQueue || [];
+        recalculateStats();
+    }
+
+    function syncUserSummary() {
+        if (!vbCurrentUser) return;
+        vbCurrentUser.state = serializeState();
+        vbCurrentUser.points = STATE.totalPoints;
+        vbCurrentUser.wordsLearned = STATE.totalLearned;
+        vbCurrentUser.lastActive = new Date().toISOString();
+        vbCurrentUser.permissions = permissionsFor(vbCurrentUser.role, vbCurrentUser.permissions);
+    }
+
+    function showLoginModal() {
+        showModal('loginModal');
+        setTimeout(() => document.getElementById('loginName')?.focus(), 50);
+    }
+
+    function updateAuthUI() {
+        const loggedIn = !!vbCurrentUser;
+        document.getElementById('userDisplayName').textContent = loggedIn ? vbCurrentUser.name : '未登录';
+        document.getElementById('userRoleBadge').textContent = loggedIn ? vbCurrentUser.role : 'Guest';
+        document.getElementById('btnOpenLogin').hidden = loggedIn;
+        document.getElementById('btnLogout').hidden = !loggedIn;
+        document.getElementById('btnAdminPanel').hidden = !loggedIn || !vbCurrentUser.permissions.adminPanel;
+    }
+
+    function requireLogin(action = '使用学习功能') {
+        if (vbCurrentUser) return true;
+        showLoginModal();
+        showToast('请先登录后再' + action, 'warning');
+        return false;
+    }
+
+    function makeUserId(studentId, name) {
+        return (studentId || name || 'student').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'student';
+    }
+
+    function setCurrentUser(user) {
+        vbCurrentUser = normalizeUser(user);
+        if (!vbCurrentUser.state) vbCurrentUser.state = emptyLearningState();
+        applyState(vbCurrentUser.state);
+        localStorage.setItem(AUTH_USER_KEY, vbCurrentUser.id);
+        updateAuthUI();
+        renderCategories();
+        renderAchievements();
+        renderWeeklyChart();
+        renderLeaderboard();
+        updateAllStats();
+        setMode(STATE.currentMode || 'flashcard', { allowWithoutLogin: true });
+        loadCategory(STATE.currentCategory || 'physics', { allowWithoutLogin: true });
+        hideModal('loginModal');
+        saveState();
+        if (STATE.lastCheckinDate !== getToday()) {
+            showModal('checkinModal');
+            renderCheckinCalendar();
+        }
+    }
+
+    function trackActivity(action, detail) {
+        if (!vbCurrentUser) return;
+        vbCurrentUser.learningHistory = vbCurrentUser.learningHistory || [];
+        vbCurrentUser.learningHistory.unshift({ time: new Date().toISOString(), action, detail, points: STATE.totalPoints, learned: STATE.totalLearned });
+        vbCurrentUser.learningHistory = vbCurrentUser.learningHistory.slice(0, 120);
+    }
+
+    function masteryText(mastery) {
+        if (mastery >= 4) return '已掌握';
+        if (mastery >= 2) return '有印象';
+        return '需要复习';
+    }
+
+    const originalRecalculateStats = recalculateStats;
+    recalculateStats = function patchedRecalculateStats() {
+        originalRecalculateStats();
+        STATE.physicsMastered = Object.entries(STATE.learnedWords).filter(([key, value]) => key.startsWith('physics_') && value.mastery >= 4).length;
+    };
+
+    saveState = function patchedSaveState() {
+        if (!vbCurrentUser) return;
+        syncUserSummary();
+        const users = getUsers();
+        const index = users.findIndex(user => user.id === vbCurrentUser.id);
+        if (index >= 0) users[index] = vbCurrentUser;
+        else users.push(vbCurrentUser);
+        saveUsers(users);
+        localStorage.setItem(AUTH_USER_KEY, vbCurrentUser.id);
+    };
+
+    loadState = function patchedLoadState() {
+        ensureUserStore();
+        const userId = localStorage.getItem(AUTH_USER_KEY);
+        const user = getUsers().find(item => item.id === userId && item.status !== 'suspended');
+        if (!user) {
+            vbCurrentUser = null;
+            localStorage.removeItem(AUTH_USER_KEY);
+            applyState(emptyLearningState());
+            STATE.lastCheckinDate = getToday();
+            return;
+        }
+        vbCurrentUser = normalizeUser(user);
+        applyState(vbCurrentUser.state);
+    };
+
+    const originalSetMode = setMode;
+    setMode = function patchedSetMode(mode, options = {}) {
+        if (!options.allowWithoutLogin && !requireLogin('切换学习模式')) return;
+        return originalSetMode(mode);
+    };
+
+    const originalLoadCategory = loadCategory;
+    loadCategory = function patchedLoadCategory(catId, options = {}) {
+        if (!options.allowWithoutLogin && !requireLogin('学习该学科')) return;
+        return originalLoadCategory(catId);
+    };
+
+    const originalRateWord = rateWord;
+    rateWord = function patchedRateWord(mastery) {
+        if (!requireLogin('记录学习进度')) return;
+        const word = STATE.filteredWords[STATE.currentWordIndex];
+        originalRateWord(mastery);
+        if (word) trackActivity('单词学习', `${word.word}：${masteryText(mastery)}`);
+        saveState();
+    };
+
+    const originalNavigateWord = navigateWord;
+    navigateWord = function patchedNavigateWord(dir) {
+        if (!requireLogin('浏览词卡')) return;
+        return originalNavigateWord(dir);
+    };
+
+    const originalStartMatchGame = startMatchGame;
+    startMatchGame = function patchedStartMatchGame() {
+        if (!requireLogin('进行释义匹配')) return;
+        return originalStartMatchGame();
+    };
+
+    const originalSelectMatchItem = selectMatchItem;
+    selectMatchItem = function patchedSelectMatchItem(item, type) {
+        const before = matchCorrectCount;
+        originalSelectMatchItem(item, type);
+        if (matchPairs.length && before < matchPairs.length && matchCorrectCount === matchPairs.length) {
+            trackActivity('释义匹配', `${VOCAB_DATA[STATE.currentCategory].name} 完成 ${matchPairs.length} 组匹配`);
+            saveState();
+        }
+    };
+
+    const originalNextSpellWord = nextSpellWord;
+    nextSpellWord = function patchedNextSpellWord() {
+        if (!vbCurrentUser) return;
+        return originalNextSpellWord();
+    };
+
+    const originalCheckSpelling = checkSpelling;
+    checkSpelling = function patchedCheckSpelling() {
+        if (!requireLogin('进行拼写练习')) return;
+        const target = currentSpellWord ? currentSpellWord.word : '';
+        const answer = document.getElementById('spellInput').value.trim().toLowerCase();
+        originalCheckSpelling();
+        if (target) trackActivity('拼写练习', `${target}：${answer === target.toLowerCase() ? '正确' : '错误'}`);
+        saveState();
+    };
+
+    const originalStartReview = startReview;
+    startReview = function patchedStartReview() {
+        if (!requireLogin('开始智能复习')) return;
+        return originalStartReview();
+    };
+
+    const originalReviewRate = reviewRate;
+    reviewRate = function patchedReviewRate(mastery) {
+        if (!requireLogin('记录复习结果')) return;
+        const key = STATE.reviewQueue[reviewIndex];
+        originalReviewRate(mastery);
+        trackActivity('智能复习', `${key || 'review'}：${masteryText(mastery)}`);
+        saveState();
+    };
+
+    const originalDoCheckin = doCheckin;
+    doCheckin = function patchedDoCheckin() {
+        if (!requireLogin('签到')) return;
+        originalDoCheckin();
+        trackActivity('每日签到', `连续 ${STATE.streak} 天`);
+        saveState();
+    };
+
+    renderLeaderboard = function patchedRenderLeaderboard() {
+        const container = document.getElementById('leaderboard');
+        if (!vbCurrentUser) {
+            container.innerHTML = '<p class="leaderboard-empty">登录后会根据真实用户积分生成排行榜。</p>';
+            return;
+        }
+        const entries = getUsers().filter(user => user.status !== 'suspended').sort((a, b) => b.points - a.points);
+        const medals = ['🥇', '🥈', '🥉'];
+        container.innerHTML = entries.slice(0, 8).map((entry, index) => `
+            <div class="leaderboard-item ${entry.id === vbCurrentUser.id ? 'you' : ''}">
+                <span class="rank">${index < 3 ? medals[index] : index + 1}</span>
+                <span class="name">${entry.name}</span>
+                <span class="pts">${entry.points} 分</span>
+            </div>
+        `).join('');
+    };
+
+    function handleLogin() {
+        const name = document.getElementById('loginName').value.trim();
+        const studentId = document.getElementById('loginStudentId').value.trim();
+        if (!name || !studentId) {
+            showToast('请输入姓名和学号/邮箱', 'warning');
+            return;
+        }
+        const users = getUsers();
+        const id = makeUserId(studentId, name);
+        let user = users.find(item => item.id === id || item.studentId === studentId);
+        if (user && user.status === 'suspended') {
+            showToast('该账号已被后台停用', 'warning');
+            return;
+        }
+        if (!user) {
+            user = normalizeUser({ id, name, studentId, role: 'student', status: 'active', points: 0, wordsLearned: 0, permissions: permissionsFor('student'), state: emptyLearningState(), learningHistory: [] });
+            users.push(user);
+            saveUsers(users);
+        }
+        user.name = name;
+        user.studentId = studentId;
+        setCurrentUser(user);
+        trackActivity('用户登录', '进入学习系统');
+        saveState();
+    }
+
+    function loginAsAdmin() {
+        const admin = getUsers().find(user => user.id === 'admin-demo');
+        if (admin) setCurrentUser(admin);
+    }
+
+    function logout() {
+        saveState();
+        localStorage.removeItem(AUTH_USER_KEY);
+        vbCurrentUser = null;
+        applyState(emptyLearningState());
+        updateAuthUI();
+        renderCategories();
+        renderLeaderboard();
+        updateAllStats();
+        showLoginModal();
+    }
+
+    function renderAdminPanel() {
+        if (!vbCurrentUser || !vbCurrentUser.permissions.adminPanel) return;
+        const users = getUsers();
+        const activeUsers = users.filter(user => user.status !== 'suspended');
+        const totalWords = users.reduce((sum, user) => sum + Number(user.wordsLearned || 0), 0);
+        const totalPoints = users.reduce((sum, user) => sum + Number(user.points || 0), 0);
+        const history = users.flatMap(user => (user.learningHistory || []).map(item => ({ ...item, userName: user.name }))).sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 30);
+        document.getElementById('adminPanelContent').innerHTML = `
+            <div class="admin-summary">
+                <div class="admin-card"><strong>${users.length}</strong><span>总用户</span></div>
+                <div class="admin-card"><strong>${activeUsers.length}</strong><span>启用账号</span></div>
+                <div class="admin-card"><strong>${totalWords}</strong><span>累计学习词数</span></div>
+                <div class="admin-card"><strong>${totalPoints}</strong><span>累计积分</span></div>
+            </div>
+            <div class="admin-grid">
+                <div class="admin-table-wrap">
+                    <table class="admin-table"><thead><tr><th>用户</th><th>角色</th><th>积分</th><th>学习词数</th><th>状态</th><th>权限</th></tr></thead><tbody>
+                        ${users.map(user => `
+                            <tr>
+                                <td><strong>${user.name}</strong><br><span>${user.studentId}</span></td>
+                                <td><select class="admin-select" data-admin-role="${user.id}"><option value="student" ${user.role === 'student' ? 'selected' : ''}>student</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>admin</option></select></td>
+                                <td>${user.points}</td><td>${user.wordsLearned}</td>
+                                <td><select class="admin-select" data-admin-status="${user.id}"><option value="active" ${user.status !== 'suspended' ? 'selected' : ''}>active</option><option value="suspended" ${user.status === 'suspended' ? 'selected' : ''}>suspended</option></select></td>
+                                <td><span class="permission-pill ${user.permissions.adminPanel ? '' : 'off'}">后台</span> <span class="permission-pill ${user.permissions.manageUsers ? '' : 'off'}">权限</span> <span class="permission-pill ${user.permissions.viewHistory ? '' : 'off'}">历史</span></td>
+                            </tr>
+                        `).join('')}
+                    </tbody></table>
+                </div>
+                <div class="admin-history">
+                    <h3 class="section-title">最近学习历史</h3>
+                    ${history.length ? history.map(item => `<div class="history-item"><strong>${item.userName} · ${item.action}</strong><span>${new Date(item.time).toLocaleString()} · ${item.detail}</span></div>`).join('') : '<p class="leaderboard-empty">暂无学习历史</p>'}
+                </div>
+            </div>
+        `;
+        document.querySelectorAll('[data-admin-role]').forEach(select => select.addEventListener('change', () => updateUserPermission(select.dataset.adminRole, select.value, null)));
+        document.querySelectorAll('[data-admin-status]').forEach(select => select.addEventListener('change', () => updateUserPermission(select.dataset.adminStatus, null, select.value)));
+    }
+
+    function updateUserPermission(userId, role, status) {
+        if (!vbCurrentUser || !vbCurrentUser.permissions.manageUsers) return;
+        const users = getUsers();
+        const user = users.find(item => item.id === userId);
+        if (!user) return;
+        if (role) {
+            user.role = role;
+            user.permissions = permissionsFor(role, user.permissions);
+        }
+        if (status) user.status = status;
+        saveUsers(users);
+        if (vbCurrentUser.id === user.id) vbCurrentUser = normalizeUser(user);
+        updateAuthUI();
+        renderAdminPanel();
+        renderLeaderboard();
+    }
+
+    function openAdminPanel() {
+        if (!vbCurrentUser || !vbCurrentUser.permissions.adminPanel) {
+            showToast('当前账号没有后台权限', 'warning');
+            return;
+        }
+        renderAdminPanel();
+        showModal('adminPanelModal');
+    }
+
+    document.addEventListener('click', (event) => {
+        if (vbCurrentUser) return;
+        if (event.target.closest('#loginModal, #btnOpenLogin, #btnAbout, #aboutModal')) return;
+        if (event.target.closest('.learning-area, .category-item, #btnCheckin, #dailyTasks')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            requireLogin('使用学习功能');
+        }
+    }, true);
+
+    document.addEventListener('DOMContentLoaded', () => {
+        ensureUserStore();
+        updateAuthUI();
+        renderLeaderboard();
+        if (!vbCurrentUser) showLoginModal();
+        document.getElementById('btnLoginSubmit').addEventListener('click', handleLogin);
+        document.getElementById('btnAdminDemo').addEventListener('click', loginAsAdmin);
+        document.getElementById('btnOpenLogin').addEventListener('click', showLoginModal);
+        document.getElementById('btnLogout').addEventListener('click', logout);
+        document.getElementById('btnAdminPanel').addEventListener('click', openAdminPanel);
+        document.getElementById('btnCloseAdmin').addEventListener('click', () => hideModal('adminPanelModal'));
+        document.getElementById('loginStudentId').addEventListener('keydown', (event) => { if (event.key === 'Enter') handleLogin(); });
+        document.getElementById('loginModal').addEventListener('click', (event) => {
+            if (!vbCurrentUser && event.target.id === 'loginModal') event.stopImmediatePropagation();
+        }, true);
+    });
+})();
+
+// --- Login validation and demo cleanup patch ---
+(() => {
+    const USERS_STORAGE_KEY = 'vocabbridge_users';
+    const AUTH_USER_KEY = 'vocabbridge_current_user_id';
+    const ADMIN_ID = 'admin-demo';
+
+    function adminUser() {
+        return {
+            id: ADMIN_ID,
+            name: 'Admin Demo',
+            studentId: 'admin',
+            role: 'admin',
+            status: 'active',
+            points: 1260,
+            wordsLearned: 82,
+            permissions: { adminPanel: true, manageUsers: true, viewHistory: true },
+            state: null,
+            learningHistory: [
+                { time: '2026-06-26T09:30:00.000Z', action: '后台初始化', detail: '管理员账号已创建', points: 1260, learned: 82 }
+            ],
+        };
+    }
+
+    function normalizePermissions(role, permissions = {}) {
+        const isAdmin = role === 'admin';
+        return {
+            adminPanel: isAdmin || !!permissions.adminPanel,
+            manageUsers: isAdmin || !!permissions.manageUsers,
+            viewHistory: isAdmin || !!permissions.viewHistory,
+        };
+    }
+
+    function getUsers() {
+        try { return JSON.parse(localStorage.getItem(USERS_STORAGE_KEY) || '[]'); }
+        catch (e) { return []; }
+    }
+
+    function saveUsers(users) {
+        localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+    }
+
+    function cleanUsers() {
+        let users = getUsers()
+            .filter(user => user.id === ADMIN_ID || !String(user.id).startsWith('demo-'))
+            .map(user => ({ ...user, permissions: normalizePermissions(user.role || 'student', user.permissions) }));
+        if (!users.some(user => user.id === ADMIN_ID)) users.push(adminUser());
+        const current = localStorage.getItem(AUTH_USER_KEY);
+        if (current && current !== ADMIN_ID && current.startsWith('demo-')) localStorage.removeItem(AUTH_USER_KEY);
+        saveUsers(users);
+        return users;
+    }
+
+    function loginStudent(name, studentId) {
+        const users = cleanUsers();
+        const id = 'student-' + studentId;
+        let user = users.find(item => item.id === id || item.studentId === studentId);
+        if (user && user.status === 'suspended') {
+            showToast('该账号已被后台停用', 'warning');
+            return;
+        }
+        if (!user) {
+            user = {
+                id,
+                name,
+                studentId,
+                role: 'student',
+                status: 'active',
+                points: 0,
+                wordsLearned: 0,
+                permissions: normalizePermissions('student'),
+                state: null,
+                learningHistory: [],
+            };
+            users.push(user);
+        } else {
+            user.name = name;
+            user.studentId = studentId;
+            user.role = user.role === 'admin' ? 'admin' : 'student';
+            user.permissions = normalizePermissions(user.role, user.permissions);
+        }
+        saveUsers(users);
+        localStorage.setItem(AUTH_USER_KEY, user.id);
+        location.reload();
+    }
+
+    function loginAdmin() {
+        const password = document.getElementById('adminPassword')?.value || '';
+        if (password !== '123456') {
+            showToast('管理员密码错误', 'warning');
+            return;
+        }
+        const users = cleanUsers();
+        const index = users.findIndex(user => user.id === ADMIN_ID);
+        const admin = { ...(index >= 0 ? users[index] : adminUser()), ...adminUser() };
+        if (index >= 0) users[index] = admin;
+        else users.push(admin);
+        saveUsers(users);
+        localStorage.setItem(AUTH_USER_KEY, ADMIN_ID);
+        location.reload();
+    }
+
+    function interceptStudentLogin(event) {
+        const target = event.target.closest('#btnLoginSubmit');
+        if (!target) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const name = document.getElementById('loginName').value.trim();
+        const studentId = document.getElementById('loginStudentId').value.trim();
+        if (!name) {
+            showToast('请输入昵称', 'warning');
+            return;
+        }
+        if (!/^\d{8}$/.test(studentId)) {
+            showToast('学号必须是8位数字', 'warning');
+            return;
+        }
+        loginStudent(name, studentId);
+    }
+
+    function interceptAdminLogin(event) {
+        const target = event.target.closest('#btnAdminDemo');
+        if (!target) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        loginAdmin();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        cleanUsers();
+        document.addEventListener('click', interceptStudentLogin, true);
+        document.addEventListener('click', interceptAdminLogin, true);
+        document.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            if (event.target && event.target.id === 'loginStudentId') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                document.getElementById('btnLoginSubmit').click();
+            }
+            if (event.target && event.target.id === 'adminPassword') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                document.getElementById('btnAdminDemo').click();
+            }
+        }, true);
+        const studentInput = document.getElementById('loginStudentId');
+        if (studentInput) {
+            studentInput.addEventListener('input', () => {
+                studentInput.value = studentInput.value.replace(/\D/g, '').slice(0, 8);
+            });
+        }
+        if (typeof renderLeaderboard === 'function') renderLeaderboard();
+    });
+})();

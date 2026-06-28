@@ -37,6 +37,13 @@
                     <span class="stat-label">已学单词</span>
                 </div>
                 <button class="btn btn-outline btn-sm" id="btnAbout" style="padding:6px 12px;font-size:12px;">ℹ️ 关于</button>
+                <div class="user-chip" id="userChip">
+                    <span id="userDisplayName">未登录</span>
+                    <span class="role-badge" id="userRoleBadge">Guest</span>
+                </div>
+                <button class="btn btn-primary btn-sm" id="btnOpenLogin">登录</button>
+                <button class="btn btn-outline btn-sm" id="btnAdminPanel" hidden>后台</button>
+                <button class="btn btn-outline btn-sm" id="btnLogout" hidden>退出</button>
             </div>
         </div>
     </nav>
@@ -232,6 +239,37 @@
     <!-- Toast通知 -->
     <div class="toast-container" id="toastContainer"></div>
 
+    <!-- 弹窗 - 用户登录 -->
+        <!-- login modal -->
+    <div class="modal-overlay" id="loginModal">
+        <div class="modal-content login-popup">
+            <span class="modal-emoji">&#128272;</span>
+            <h2>&#29992;&#25143;&#30331;&#24405;</h2>
+            <p class="login-copy">&#30331;&#24405;&#21518;&#25165;&#33021;&#23398;&#20064;&#12289;&#35745;&#20998;&#12289;&#36827;&#20837;&#25490;&#34892;&#27036;&#21644;&#20445;&#23384;&#21382;&#21490;&#35760;&#24405;&#12290;</p>
+            <div class="login-form">
+                <label>&#26165;&#31216;<input type="text" id="loginName" placeholder="Alice" autocomplete="name"></label>
+                <label>&#23398;&#21495;<input type="text" id="loginStudentId" placeholder="8位数字学号" autocomplete="username" inputmode="numeric" maxlength="8"></label>
+                <button class="btn btn-primary btn-large" id="btnLoginSubmit">&#36827;&#20837;&#23398;&#20064;</button>
+                <label class="admin-password-row">&#31649;&#29702;&#21592;&#23494;&#30721;<input type="password" id="adminPassword" placeholder="请输入管理员密码" autocomplete="current-password"></label>
+                <button class="btn btn-outline" id="btnAdminDemo">&#31649;&#29702;&#21592;&#30331;&#24405;</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- 弹窗 - 后台管理 -->
+    <div class="modal-overlay" id="adminPanelModal">
+        <div class="modal-content admin-popup">
+            <div class="admin-header">
+                <div>
+                    <span class="modal-emoji">🛠️</span>
+                    <h2>后台管理</h2>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnCloseAdmin">关闭</button>
+            </div>
+            <div id="adminPanelContent" class="admin-panel-content"></div>
+        </div>
+    </div>
     <!-- 弹窗 - 成就解锁 -->
     <div class="modal-overlay" id="achievementModal">
         <div class="modal-content achievement-popup">
@@ -300,20 +338,7 @@
     </div>
 
     <!-- 页脚 -->
-    <footer class="footer">
-        <div class="footer-content">
-            <div class="footer-brand">
-                <span>📚 VocabBridge</span>
-                <span class="footer-subtitle">HKUST(GZ) × GPUnion</span>
-            </div>
-            <div class="footer-info">
-                <span>第三届CCF算力网系统与应用大赛 · 校园AI+应用创新赛道</span>
-                <span>香港科技大学（广州）参赛作品</span>
-            </div>
-        </div>
-    </footer>
-
     <script src="data.js"></script>
-    <script src="app.js?v=20260626-fix2"></script>
+    <script src="app.js?v=20260628-admin2"></script>
 </body>
 </html>

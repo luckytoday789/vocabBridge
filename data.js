@@ -173,3 +173,52 @@ const MOCK_LEADERBOARD = [
     { name: 'David Zhang', points: 1650 },
     { name: 'Eve Liu', points: 1320 },
 ];
+
+// --- Course expansion patch: 8 course directions, 25 terms each ---
+(() => {
+    const courseDefinitions = {
+        physics: { id: 'physics', name: '大学物理', nameEn: 'University Physics', icon: '⚛️', color: '#DC2626', description: '力学、电磁学、热学、光学与现代物理核心词汇', terms: ['velocity','acceleration','momentum','torque','oscillation','capacitance','inductance','entropy','wavelength','refraction','inertia','friction','equilibrium','potential energy','kinetic energy','electric field','magnetic flux','interference','diffraction','quantum','relativity','pressure','buoyancy','resonance','semiconductor'] },
+        biology: { id: 'biology', name: '大学生物', nameEn: 'University Biology', icon: '🧬', color: '#16A34A', description: '细胞、遗传、生态、分子生物学常用术语', terms: ['cell','nucleus','mitochondrion','ribosome','membrane','enzyme','protein','DNA','RNA','gene','chromosome','mutation','photosynthesis','respiration','homeostasis','metabolism','evolution','natural selection','ecosystem','biodiversity','immunity','antibody','pathogen','neuron','hormone'] },
+        chemistry: { id: 'chemistry', name: '大学化学', nameEn: 'University Chemistry', icon: '🧪', color: '#0891B2', description: '普通化学、有机化学、物理化学基础词汇', terms: ['atom','molecule','ion','covalent bond','ionic bond','oxidation','reduction','equilibrium','catalyst','acid','base','pH','buffer','solvent','solute','concentration','stoichiometry','enthalpy','entropy','Gibbs free energy','orbital','isomer','polymer','titration','precipitate'] },
+        cpp: { id: 'cpp', name: 'C++', nameEn: 'C++ Programming', icon: '💻', color: '#059669', description: 'C++语法、面向对象、内存管理与标准库词汇', terms: ['pointer','reference','constructor','destructor','inheritance','polymorphism','encapsulation','template','namespace','exception','overloading','operator','virtual function','abstract class','smart pointer','RAII','iterator','container','lambda expression','header file','compilation','linker','stack memory','heap memory','move semantics'] },
+        introCS: { id: 'introCS', name: 'Introduction to Computer Science', nameEn: 'Introduction to Computer Science', icon: '🖥️', color: '#2563EB', description: '计算机科学导论、计算思维、系统基础词汇', terms: ['algorithm','abstraction','binary','bit','byte','CPU','memory','operating system','compiler','interpreter','variable','function','loop','condition','recursion','data type','database','network','protocol','encryption','debugging','complexity','interface','source code','machine code'] },
+        calculus: { id: 'calculus', name: '微积分', nameEn: 'Calculus', icon: '∫', color: '#4F46E5', description: '极限、导数、积分、级数与多元微积分词汇', terms: ['limit','derivative','integral','continuity','differentiable','antiderivative','asymptote','convergence','divergence','inflection point','tangent line','concavity','Riemann sum','partial derivative','Taylor series','chain rule','product rule','quotient rule','improper integral','gradient','critical point','local maximum','local minimum','differential equation','Jacobian'] },
+        linearAlgebra: { id: 'linearAlgebra', name: '线性代数', nameEn: 'Linear Algebra', icon: '📐', color: '#7C3AED', description: '矩阵、向量空间、特征值与线性变换词汇', terms: ['matrix','vector','determinant','eigenvalue','eigenvector','orthogonal','basis','span','rank','inverse','transpose','linear transformation','diagonalization','null space','column space','row reduction','Gaussian elimination','inner product','norm','projection','linear independence','subspace','orthonormal','singular matrix','least squares'] },
+        dataStructuresAlgorithms: { id: 'dataStructuresAlgorithms', name: 'Data Structure and Algorithm Design', nameEn: 'Data Structure and Algorithm Design', icon: '🧩', color: '#D97706', description: '数据结构、算法设计、复杂度分析核心词汇', terms: ['array','linked list','stack','queue','deque','tree','binary tree','heap','hash table','graph','vertex','edge','traversal','breadth-first search','depth-first search','sorting','binary search','dynamic programming','greedy algorithm','divide and conquer','recurrence','time complexity','space complexity','Big O notation','invariant'] },
+    };
+
+    const explain = (term, course) => `${term}，${course.name}课程中的核心专业词汇`;
+    const example = (term, course) => `Students often use ${term} when solving problems in ${course.nameEn}.`;
+    const translation = (term, course) => `在${course.nameEn}课程中，${term}是需要熟练掌握的专业词汇。`;
+    const buildWord = (term, course, existing) => existing || {
+        word: term,
+        phonetic: '',
+        definition: explain(term, course),
+        example: example(term, course),
+        translation: translation(term, course),
+        difficulty: term.length > 14 ? 4 : term.includes(' ') ? 3 : 2,
+    };
+
+    const existing = { ...VOCAB_DATA };
+    Object.keys(VOCAB_DATA).forEach(key => delete VOCAB_DATA[key]);
+
+    ['physics','biology','chemistry','cpp','introCS','calculus','linearAlgebra','dataStructuresAlgorithms'].forEach(id => {
+        const course = courseDefinitions[id];
+        const previous = existing[id] || {};
+        const previousWords = new Map((previous.words || []).map(word => [word.word.toLowerCase(), word]));
+        VOCAB_DATA[id] = {
+            id,
+            name: course.name,
+            nameEn: course.nameEn,
+            icon: course.icon,
+            color: course.color,
+            description: course.description,
+            words: course.terms.map(term => buildWord(term, course, previousWords.get(term.toLowerCase()))),
+        };
+    });
+
+    ACHIEVEMENTS.push(
+        { id: 'physics_master', name: '物理通关', desc: '掌握20个以上大学物理词汇', icon: '⚛️', points: 200, condition: (stats) => stats.physicsMastered >= 20 },
+        { id: 'two_hundred_words', name: '课程词库探索者', desc: '学习200个课程词汇', icon: '🧭', points: 400, condition: (stats) => stats.totalLearned >= 200 }
+    );
+})();
